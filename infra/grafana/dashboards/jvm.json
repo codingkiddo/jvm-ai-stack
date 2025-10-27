@@ -1,0 +1,40 @@
+{
+  "title": "JVM Quick Metrics",
+  "uid": "jvm-quick",
+  "schemaVersion": 36,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Gateway HTTP Req/sec",
+      "targets": [
+        {
+          "expr": "rate(http_server_requests_seconds_count{job=\"gateway\"}[1m])",
+          "legendFormat": "req/s"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "JVM Memory Used (Gateway)",
+      "targets": [
+        {
+          "expr": "jvm_memory_used_bytes{job=\"gateway\",area=\"heap\"}",
+          "legendFormat": "{{id}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      }
+    }
+  ]
+}

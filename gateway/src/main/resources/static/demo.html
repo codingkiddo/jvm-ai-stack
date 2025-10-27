@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8"/>
+    <title>Gateway SSE Chat</title>
+    <style>
+      body { font-family: ui-sans-serif, system-ui; margin: 2rem; }
+      #out { white-space: pre-wrap; border: 1px solid #ccc; padding: 1rem; border-radius: 8px; min-height: 120px;}
+      input { width: 400px; padding: .5rem; }
+      button { padding: .5rem 1rem; margin-left: .5rem; }
+    </style>
+  </head>
+  <body>
+    <h2>Gateway SSE Chat → Ollama</h2>
+    <p>Type a question and stream tokens from the gateway.</p>
+    <input id="q" placeholder="Ask something..."/>
+    <button onclick="go()">Send</button>
+    <div id="out"></div>
+    <script>
+      function go() {
+        const q = document.getElementById('q').value;
+        const out = document.getElementById('out');
+        out.textContent = '';
+        const es = new EventSource(`/api/chat?q=${encodeURIComponent(q)}`);
+        es.onmessage = (e) => { out.textContent += e.data; };
+        es.onerror = () => es.close();
+      }
+    </script>
+  </body>
+</html>

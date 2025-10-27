@@ -1,0 +1,148 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: jvm-ai-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ragdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: jvm-ai-ollama
+    ports:
+      - "11434:11434"
+    environment:
+      - OLLAMA_KEEP_ALIVE=1h
+    volumes:
+      - ollama:/root/.ollama
+    entrypoint: ["/bin/sh","-c"]
+    command: >
+      "
+      /bin/ollama serve &
+      sleep 2;
+      # Pull chat and embedding models (adjust as desired)
+      ollama pull llama3.1 || true;
+      ollama pull nomic-embed-text || true;
+      wait -n
+      "
+
+  gateway:
+    build: ./gateway
+    container_name: jvm-ai-gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+    environment:
+      # DB
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ragdb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      # Ollama
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_CHAT_MODEL: llama3.1
+      OLLAMA_EMBED_MODEL: nomic-embed-text
+      # Observability
+      MANAGEMENT_TRACING_ENABLED: "true"
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4317
+      MANAGEMENT_METRICS_EXPORT_PROMETHEUS_ENABLED: "true"
+      # Virtual threads
+      SPRING_THREADS_VIRTUAL_ENABLED: "true"
+    ports:
+      - "8080:8080"
+
+  onnx-service:
+    build: ./onnx-service
+    container_name: jvm-ai-onnx
+    environment:
+      MANAGEMENT_METRICS_EXPORT_PROMETHEUS_ENABLED: "true"
+      MANAGEMENT_TRACING_ENABLED: "true"
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4317
+    ports:
+      - "9090:9090"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  keycloak:
+    image: bitnami/keycloak:25
+    container_name: jvm-ai-keycloak
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin123
+      KEYCLOAK_HTTP_PORT: 8080
+      KEYCLOAK_PRODUCTION: "false"
+      KEYCLOAK_IMPORT: /opt/bitnami/keycloak/data/import/realm-export.json
+    volumes:
+      - ./infra/keycloak/realm-export.json:/opt/bitnami/keycloak/data/import/realm-export.json:ro
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: jvm-ai-prometheus
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9091:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: jvm-ai-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.108.0
+    container_name: jvm-ai-otel
+    command: ["--config=/etc/otel-collector.yaml"]
+    volumes:
+      - ./infra/otel/otel-collector.yaml:/etc/otel-collector.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.56
+    container_name: jvm-ai-jaeger
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686"   # UI
+      - "14250:14250"   # gRPC
+      - "14268:14268"   # HTTP
+    depends_on:
+      - otel-collector
+
+volumes:
+  pgdata:
+  grafana:
+  ollama:
